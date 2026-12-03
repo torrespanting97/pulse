@@ -31,3 +31,11 @@ Pasarela universal CoDi (Pey) -> hardware físico, sin comisiones ni registro.
 - Sin PEY_API_KEY no hay QR falso: la UI dice MODO SIMULADO y muestra transactionId/codiId cuando el push es real.
 - Nuevos: GET /api/config/status (diagnóstico), GET /api/webhooks/log, POST /api/orders/:ref/qr. Docs en docs/PEY_REAL.md (key, cuenta ACTIVE, URL pública/túnel ngrok, prueba $1 — Pey no tiene sandbox).
 - Tests: 10/10 (3 nuevos de contrato Pey + 2 de webhook real/mismatch/QR simulado).
+
+## v1.2.1 — Correcciones CoDi QR (docs.pey.mx)
+- Webhook anidado real `{type, data: {numRef, transactionId, codiQrId, amount}}` (el plano sigue como fallback; legacy curl también).
+- Verificación Standard Webhooks con PEY_WEBHOOK_SECRET (HMAC-SHA256, tolerancia 5 min; firma mala -> 400, verificado en vivo) + idempotencia por webhook-id.
+- Metadata como customData1..customData5 (deviceId, orderId, dato del usuario).
+- QR con expiration 1800 s (30 min): un QR CoDi se puede pagar varias veces; sin expiración, doble pago infinito. Se guarda codiQrId en la orden y el webhook lo valida.
+- Simular ya no finge un webhook de Pey: POST /api/demo/simulate ejecuta por el mismo camino.
+- Tests: 12/12 (webhook anidado + webhook-id, simulate, metadata customData, QR expiration).

@@ -33,6 +33,18 @@ export interface PeyPushResponse {
   raw?: unknown;
 }
 
+/**
+ * La documentación de Pey muestra la metadata como customData1..customData5
+ * (strings de hasta 100 caracteres). Mapeamos nuestros pares clave/valor a
+ * customData1..5 en orden, truncando a 100 caracteres; lo demás se descarta.
+ */
+export function toPeyMetadata(input?: Record<string, string | number | boolean>): Record<string, string> | undefined {
+  if (!input) return undefined;
+  const out: Record<string, string> = {};
+  Object.values(input).slice(0, 5).forEach((v, i) => { out[`customData${i + 1}`] = String(v).slice(0, 100); });
+  return Object.keys(out).length ? out : undefined;
+}
+
 export interface PeyQrResponse {
   simulated: boolean;
   id?: string;
@@ -71,21 +83,22 @@ export async function sendCodiPush(req: PeyPushRequest): Promise<PeyPushResponse
     numRef: req.numRef,
     expiration: 360, // mínimo permitido por Pey para /codi/pn
     ...(PEY_BANK_ACCOUNT_ID ? { bankAccountId: PEY_BANK_ACCOUNT_ID } : {}),
-    ...(req.metadata ? { metadata: req.metadata } : {}),
+    ...(toPeyMetadata(req.metadata) ? { metadata: toPeyMetadata(req.metadata) } : {}),
   };
   const raw = (await peyFetch('/codi/pn', body)) as { transactionId?: string; codiId?: string };
   return { simulated: false, transactionId: raw.transactionId, codiId: raw.codiId, raw };
 }
 
-export async function createCodiQr(req: { amount: number; concept: string; numRef: string; generateImage?: boolean }): Promise<PeyQrResponse> {
+export async function createCodiQr(req: { amount: number; concept: string; numRef: string; generateImage?: boolean; metadata?: Record<string, string | number | boolean> }): Promise<PeyQrResponse> {
   if (!PEY_API_KEY) return { simulated: true };
   const raw = (await peyFetch('/codi/qr', {
     amount: req.amount,
     concept: req.concept.slice(0, 40),
     numRef: req.numRef,
-    expiration: 0, // 0 = no expira (el push ya caduca a los 360 s; el QR es el respaldo)
+    expiration: 1800, // 30 min: un QR CoDi se puede pagar VARIAS veces; sin expiración la ventana de doble pago es infinita. 0 = no expira (no usar en Pulso).
     generateImage: req.generateImage ?? false,
     ...(PEY_BANK_ACCOUNT_ID ? { bankAccountId: PEY_BANK_ACCOUNT_ID } : {}),
+    ...(toPeyMetadata(req.metadata) ? { metadata: toPeyMetadata(req.metadata) } : {}),
   })) as { id?: string; qrString?: string; qrImage?: string | null };
   return { simulated: false, id: raw.id, qrString: raw.qrString, qrImage: raw.qrImage, raw };
 }

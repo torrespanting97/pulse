@@ -92,10 +92,10 @@ export default function App() {
 
   async function simulateWebhook() {
     if (!activeOrder) return;
-    addLog('Simular Webhook Pey -> POST /webhooks/pey { estatus: ACREDITADO }');
-    await fetch(`${API_URL}/webhooks/pey`, {
+    addLog('Simular Webhook Pey -> POST /api/demo/simulate (ejecuta por el mismo camino que el webhook real)');
+    await fetch(`${API_URL}/api/demo/simulate`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ type: 'codi.pn.payment_received', numRef: activeOrder.numericRef, transactionId: `SIM-${activeOrder.numericRef}`, amount: activeOrder.amount, concept: 'Simulación demo' }),
+      body: JSON.stringify({ numericRef: activeOrder.numericRef }),
     });
   }
 
@@ -142,6 +142,7 @@ export default function App() {
                       </div>
                     )}
                     {qrData?.qrImage && <img src={`data:image/png;base64,${qrData.qrImage}`} alt="QR CoDi real" className="mx-auto w-48 rounded-xl bg-white p-2" />}
+                    {qrData && !qrData.simulated && <p className="text-xs text-slate-400">QR real · expira en 30 min (un QR CoDi se puede pagar varias veces).</p>}
                     {qrData?.qrString && <div className="bg-white text-slate-950 font-mono text-[10px] p-3 rounded-xl break-all text-left">{qrData.qrString}</div>}
                     {qrData?.simulated && <p className="text-xs text-amber-300">QR en modo simulado: sin PEY_API_KEY no hay QR real.</p>}
                     {qrError && <p className="text-xs text-red-400">{qrError}</p>}

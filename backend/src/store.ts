@@ -7,6 +7,7 @@ export const orders = new Map<string, Order>();
 export const dispatchLog: DispatchResult[] = [];
 export interface WebhookLogEntry { at: string; type: string; numRef: string; transactionId?: string; amount?: number; accepted: boolean; detail: string; raw: unknown }
 export const webhookLog: WebhookLogEntry[] = [];
+export const seenWebhookIds = new Set<string>();
 export function logWebhook(e: WebhookLogEntry) { webhookLog.unshift(e); if (webhookLog.length > 50) webhookLog.pop(); }
 
 export function logDispatch(r: DispatchResult) {

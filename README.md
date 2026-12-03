@@ -27,7 +27,7 @@ flowchart LR
 ```
 
 1. **Checkout** — `POST /api/checkout` valida dispositivo, tarifa y celular (10 dígitos), crea la orden `PENDING` con `numericRef` de 7 dígitos y dispara el push CoDi vía `pey.ts`. Sin `PEY_API_KEY` corre en modo simulado con QR de respaldo.
-2. **Webhook** — `POST /webhooks/pey` acepta el formato real `{type: "codi.pn.payment_received", numRef, transactionId, amount}` y, con key, confirma con `GET /transaction/{id}` (`PAID` + mismo monto) antes de ejecutar. Si la orden ya no está `PENDING`, responde `{ idempotent: true }` y **no vuelve a ejecutar**.
+2. **Webhook** — `POST /webhooks/pey` acepta el formato real anidado `{type: "codi.qr.payment_received", data: {numRef, transactionId, codiQrId, amount}}` (plano como fallback), verifica la firma Standard Webhooks si hay `PEY_WEBHOOK_SECRET`, y con key confirma con `GET /transaction/{id}` (`PAID` + mismo monto) antes de ejecutar. El QR expira a los 1800 s porque un QR CoDi se puede pagar varias veces; la metadata viaja como `customData1..5`. Si la orden ya no está `PENDING`, responde `{ idempotent: true }` y **no vuelve a ejecutar**.
 3. **Dispatch** — `dispatcher.ts` publica el comando según el protocolo del dispositivo (`MQTT` / `WEBHOOK` / `NONE`). `TIMER` programa el `OFF` a los `durationSec`. Sin broker conectado, se registra como `simulated` y el monitor reacciona igual.
 4. **Tiempo real** — SSE en `/api/stream/:numericRef` actualiza la pantalla del usuario y el monitor del juez en milisegundos.
 

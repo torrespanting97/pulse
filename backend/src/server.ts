@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import { DEVICES, PEY_API_KEY, PEY_BANK_ACCOUNT_ID, PEY_WEBHOOK_SECRET, PORT, PUBLIC_URL } from './config.js';
 import { dispatch, mqttConnected } from './dispatcher.js';
 import { createCodiQr, getTransaction, sendCodiPush } from './pey.js';
-import { dispatchLog, logWebhook, orders, webhookLog } from './store.js';
+import { dispatchLog, logWebhook, orders, seenWebhookIds, webhookLog } from './store.js';
 import type { Order } from './types.js';
 
 export const app = new Hono();
@@ -101,36 +101,88 @@ app.post('/api/orders/:numericRef/qr', async (c) => {
   const device = DEVICES[order.deviceId];
   let qr;
   try {
-    qr = await createCodiQr({ amount: order.amount, concept: device.title.slice(0, 40), numRef: order.numericRef, generateImage: true });
+    qr = await createCodiQr({ amount: order.amount, concept: device.title.slice(0, 40), numRef: order.numericRef, generateImage: true, metadata: { deviceId: order.deviceId, orderId: order.orderId, ...(order.metadata || {}) } });
+  if (qr.id) order.codiQrId = qr.id;
   } catch (e) {
     return c.json({ error: `Pey rechazó el QR: ${(e as Error).message}` }, 502);
   }
-  return c.json({ simulated: qr.simulated, qrId: qr.id ?? null, qrString: qr.qrString ?? null, qrImage: qr.qrImage ?? null, numericRef: order.numericRef, amount: order.amount });
+  return c.json({ simulated: qr.simulated, qrId: qr.id ?? null, qrString: qr.qrString ?? null, qrImage: qr.qrImage ?? null, numericRef: order.numericRef, amount: order.amount, qrExpiresInSec: qr.simulated ? null : 1800 });
 });
 
 /**
  * Webhook Pey + candado de idempotencia. Segundo envío con la misma ref NO re-ejecuta.
- * Formato real: { type: "codi.pn.payment_received", numRef, transactionId, amount, ... }
- * Si hay API key y transactionId, se confirma en Pey (GET /transaction/{id} debe ser PAID
- * y con el mismo monto) antes de ejecutar. Sin API key (demo local) se acepta el webhook
- * tal cual — ese es el camino del botón "Simular Webhook Pey".
+ *
+ * Formato REAL según docs.pey.mx/docs/webhooks/codi/qr/ y /codi/pn/ (anidado):
+ *   { type: "codi.pn.payment_received" | "codi.qr.payment_received",
+ *     data: { numRef, transactionId, codiQrId?, amount, concept, datePaid, bankAccountId?, metadata? } }
+ * Se acepta también el formato plano { type, numRef, transactionId, amount } (OpenAPI de
+ * ejemplo) y el legacy { referenciaNumerica, estatus } solo para curl manual.
+ *
+ * Verificación Standard Webhooks (docs.pey.mx/docs/webhooks/introduction/): si hay
+ * PEY_WEBHOOK_SECRET, se verifica `webhook-signature: v1,<base64 HMAC-SHA256>`
+ * sobre `${webhook-id}.${webhook-timestamp}.${rawBody}` con tolerancia de 5 min.
+ * Sin secreto, se acepta el webhook y se registra la advertencia (modo demo).
+ * Además, cada `webhook-id` se procesa una sola vez (reintentos de Pey hasta 3 días).
+ * Si hay API key y transactionId, se confirma en Pey (GET /transaction/{id} debe ser
+ * PAID y con el mismo monto) antes de ejecutar.
  */
+function verifyWebhookSignature(rawBody: string, headers: Record<string, string | undefined>): 'ok' | 'not-configured' | 'fail' {
+  if (!PEY_WEBHOOK_SECRET) return 'not-configured';
+  const id = headers['webhook-id'];
+  const ts = headers['webhook-timestamp'];
+  const sigHeader = headers['webhook-signature'];
+  if (!id || !ts || !sigHeader) return 'fail';
+  if (Math.abs(Date.now() / 1000 - Number(ts)) > 300) return 'fail';
+  const signed = `${id}.${ts}.${rawBody}`;
+  const expected = crypto.createHmac('sha256', PEY_WEBHOOK_SECRET).update(signed).digest('base64');
+  for (const part of sigHeader.split(' ')) {
+    const [, sig] = part.split(',');
+    if (!sig) continue;
+    const a = Buffer.from(sig);
+    const b = Buffer.from(expected);
+    if (a.length === b.length && crypto.timingSafeEqual(a, b)) return 'ok';
+  }
+  return 'fail';
+}
+
+async function executePaidOrder(order: Order, transactionId: string | undefined, source: string) {
+  order.status = 'EXECUTED';
+  order.executedAt = new Date().toISOString();
+  if (transactionId) order.peyTransactionId = transactionId;
+  const device = DEVICES[order.deviceId];
+  const executed = await dispatch(order.deviceId, device, order);
+  notifyClients(order.numericRef, { event: 'PAYMENT_CONFIRMED', order, commandPayload: executed.payload, dispatch: executed });
+  return executed;
+}
+
 app.post('/webhooks/pey', async (c) => {
-  const body = await c.req.json().catch(() => ({})) as Record<string, unknown>;
+  const rawBody = await c.req.text();
+  const body = (rawBody ? JSON.parse(rawBody) : {}) as Record<string, unknown>;
+  const data = (body.data as Record<string, unknown> | undefined) ?? body;
   const type = typeof body.type === 'string' ? body.type : '';
-  const numericRef = String(body.numRef ?? body.referenciaNumerica ?? body.numericRef ?? '');
-  const transactionId = typeof body.transactionId === 'string' ? body.transactionId : undefined;
-  const amount = typeof body.amount === 'number' ? body.amount : undefined;
+  const numericRef = String(data.numRef ?? body.referenciaNumerica ?? body.numericRef ?? '');
+  const transactionId = typeof data.transactionId === 'string' ? data.transactionId : undefined;
+  const codiQrId = typeof data.codiQrId === 'string' ? data.codiQrId : undefined;
+  const amount = typeof data.amount === 'number' ? data.amount : undefined;
   const legacyStatus = body.estatus ?? body.status;
+  const webhookId = c.req.header('webhook-id');
   const isRealPaid = REAL_PAID_TYPES.includes(type);
   const isLegacyPaid = typeof legacyStatus === 'string' && LEGACY_PAID.includes(legacyStatus.toUpperCase());
   const log = (accepted: boolean, detail: string) => logWebhook({ at: new Date().toISOString(), type: type || String(legacyStatus ?? 'sin-type'), numRef: numericRef, transactionId, amount, accepted, detail, raw: body });
 
+  const sig = verifyWebhookSignature(rawBody, { 'webhook-id': webhookId, 'webhook-timestamp': c.req.header('webhook-timestamp'), 'webhook-signature': c.req.header('webhook-signature') });
+  if (sig === 'fail') { log(false, 'Firma Standard Webhooks inválida'); return c.json({ ok: false, reason: 'Firma de webhook inválida' }, 400); }
+  if (sig === 'not-configured') console.warn('[webhook] sin PEY_WEBHOOK_SECRET: firma no verificada (solo demo)');
+  if (webhookId) {
+    if (seenWebhookIds.has(webhookId)) { const dupOrder = orders.get(numericRef); log(true, `Idempotente por webhook-id ${webhookId}`); return c.json({ ok: true, idempotent: true, by: 'webhook-id', status: dupOrder?.status }); }
+    seenWebhookIds.add(webhookId);
+  }
   const order = orders.get(numericRef);
   if (!order) { log(false, 'Orden no encontrada para este numRef'); return c.json({ ok: false, reason: 'Orden no encontrada' }, 404); }
   if (order.status !== 'PENDING') { log(true, `Idempotente: orden ya ${order.status}, no se re-ejecuta`); return c.json({ ok: true, idempotent: true, status: order.status }); }
   if (!isRealPaid && !isLegacyPaid) { log(false, `Tipo/estatus no es pago: ${type || legacyStatus}`); return c.json({ ok: true, ignoredType: type || legacyStatus }); }
   if (amount !== undefined && amount !== order.amount) { log(false, `Monto no coincide: webhook ${amount} vs orden ${order.amount}`); return c.json({ ok: false, reason: 'Monto no coincide con la orden' }, 400); }
+  if (codiQrId && order.codiQrId && codiQrId !== order.codiQrId) { log(false, `codiQrId no coincide: webhook ${codiQrId} vs orden ${order.codiQrId}`); return c.json({ ok: false, reason: 'QR no corresponde a la orden' }, 400); }
   if (PEY_API_KEY && transactionId && !transactionId.startsWith('SIM-')) {
     const txn = await getTransaction(transactionId);
     if (!txn || txn.status !== 'PAID' || txn.amount !== order.amount) {
@@ -138,28 +190,22 @@ app.post('/webhooks/pey', async (c) => {
       return c.json({ ok: true, ignoredStatus: 'not-confirmed-by-pey', peyStatus: txn?.status ?? null });
     }
   }
-  order.status = 'EXECUTED';
-  order.executedAt = new Date().toISOString();
-  if (transactionId) order.peyTransactionId = transactionId;
-  const device = DEVICES[order.deviceId];
-  const executed = await dispatch(order.deviceId, device, order);
+  const executed = await executePaidOrder(order, transactionId, 'webhook');
   log(true, `Ejecutado: ${executed.mode} ${executed.detail}`);
-  notifyClients(numericRef, { event: 'PAYMENT_CONFIRMED', order, commandPayload: executed.payload, dispatch: executed });
   return c.json({ ok: true, executed: executed.payload, dispatch: executed });
 });
 
-// Atajo de demo: mismo código que el webhook real, sin fingir que Pey lo envió.
+// Atajo de demo: ejecuta directamente (sin fingir una firma de Pey) por el mismo
+// camino de ejecución que el webhook, con su propia entrada en el log.
 app.post('/api/demo/simulate', async (c) => {
   const body = await c.req.json().catch(() => ({})) as Record<string, unknown>;
   const numericRef = String(body.numericRef ?? body.numRef ?? '');
   const order = orders.get(numericRef);
   if (!order) return c.json({ ok: false, reason: 'Orden no encontrada' }, 404);
-  const res = await app.request('/webhooks/pey', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ type: 'codi.pn.payment_received', numRef: numericRef, transactionId: `SIM-${numericRef}`, amount: order.amount, concept: 'Simulación demo' }),
-  });
-  const data = await res.json();
-  return c.json(data, res.status === 404 ? 404 : 200);
+  if (order.status !== 'PENDING') return c.json({ ok: true, idempotent: true, status: order.status });
+  const executed = await executePaidOrder(order, `SIM-${numericRef}`, 'demo-simulate');
+  logWebhook({ at: new Date().toISOString(), type: 'demo-simulate', numRef: numericRef, transactionId: `SIM-${numericRef}`, amount: order.amount, accepted: true, detail: `Simulación demo: ${executed.mode}`, raw: body });
+  return c.json({ ok: true, executed: executed.payload, dispatch: executed, simulated: true });
 });
 
 app.get('/api/stream/:numericRef', (c) => {

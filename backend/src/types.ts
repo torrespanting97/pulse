@@ -50,6 +50,7 @@ export interface Order {
   executedAt?: string;
   peyTransactionId?: string;
   codiId?: string;
+  codiQrId?: string;
 }
 
 export interface CommandPayload {

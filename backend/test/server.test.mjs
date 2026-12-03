@@ -34,7 +34,7 @@ describe('pulso backend', () => {
     assert.match(order.numericRef, /^\d{7}$/);
     assert.equal(order.simulated, true);
     assert.equal(order.qrFallback, null); // sin QR inventado
-    const hook = (ref) => fetch(`${BASE}/webhooks/pey`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'codi.pn.payment_received', numRef: ref, transactionId: '01TESTTXN', amount: 1 }) });
+    const hook = (ref) => fetch(`${BASE}/webhooks/pey`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'webhook-id': `wh-${ref}` }, body: JSON.stringify({ type: 'codi.pn.payment_received', data: { numRef: Number(ref), transactionId: '01TESTTXN', amount: 1 } }) });
     const first = await (await hook(order.numericRef)).json();
     assert.equal(first.ok, true);
     assert.equal(first.executed.action, 'PULSE');
@@ -47,18 +47,18 @@ describe('pulso backend', () => {
   });
   test('webhook con estatus no pagado no ejecuta; orden desconocida 404', async () => {
     const order = await checkout('LOCKER-04', 'open');
-    const pending = await (await fetch(`${BASE}/webhooks/pey`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'codi.qr.payment_received', numRef: order.numericRef, transactionId: '01TEST2', amount: 999 }) })).json();
+    const pending = await (await fetch(`${BASE}/webhooks/pey`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'codi.qr.payment_received', data: { numRef: Number(order.numericRef), transactionId: '01TEST2', amount: 999 } }) })).json();
     assert.equal(pending.ok, false); // monto no coincide: no ejecuta
     const missing = await fetch(`${BASE}/webhooks/pey`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ referenciaNumerica: '0000000', estatus: 'ACREDITADO' }) });
     assert.equal(missing.status, 404);
   });
   test('TIMER (EV) y CLOUD_ONLY (parquímetro) despachan sin MQTT', async () => {
     const ev = await checkout('EV-CHARGER-02', 'demo15');
-    const evHook = await (await fetch(`${BASE}/webhooks/pey`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'codi.pn.payment_received', numRef: ev.numericRef, transactionId: '01TESTEV', amount: 1 }) })).json();
+    const evHook = await (await fetch(`${BASE}/webhooks/pey`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'codi.pn.payment_received', data: { numRef: Number(ev.numericRef), transactionId: '01TESTEV', amount: 1 } }) })).json();
     assert.equal(evHook.executed.action, 'TIMER');
     assert.equal(evHook.executed.durationSec, 15);
     const parq = await checkout('PARQ-MTY-12', '30m');
-    const parqHook = await (await fetch(`${BASE}/webhooks/pey`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'codi.pn.payment_received', numRef: parq.numericRef, transactionId: '01TESTPQ', amount: 1 }) })).json();
+    const parqHook = await (await fetch(`${BASE}/webhooks/pey`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'codi.pn.payment_received', data: { numRef: Number(parq.numericRef), transactionId: '01TESTPQ', amount: 1 } }) })).json();
     assert.equal(parqHook.dispatch.mode, 'cloud-only');
   });
   test('webhook legacy {referenciaNumerica, ACREDITADO} sigue aceptado (compat curl)', async () => {
@@ -77,4 +77,21 @@ describe('pulso backend', () => {
     const log = await (await fetch(`${BASE}/api/webhooks/log`)).json();
     assert.ok(Array.isArray(log));
   });
+  test('webhook anidado codi.qr.payment_received ejecuta; mismo webhook-id no re-ejecuta', async () => {
+    const order = await checkout('EV-CHARGER-02', 'demo15');
+    const payload = { type: 'codi.qr.payment_received', data: { numRef: Number(order.numericRef), transactionId: '01QRTEST', codiQrId: '35f8361d2b', amount: 1 } };
+    const first = await (await fetch(`${BASE}/webhooks/pey`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'webhook-id': 'wh-dup-1' }, body: JSON.stringify(payload) })).json();
+    assert.equal(first.ok, true);
+    const dup = await (await fetch(`${BASE}/webhooks/pey`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'webhook-id': 'wh-dup-1' }, body: JSON.stringify(payload) })).json();
+    assert.equal(dup.idempotent, true);
+  });
+  test('POST /api/demo/simulate ejecuta por el mismo camino sin fingir firma Pey', async () => {
+    const order = await checkout('LOCKER-04', 'open');
+    const r = await (await fetch(`${BASE}/api/demo/simulate`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ numericRef: order.numericRef }) })).json();
+    assert.equal(r.ok, true);
+    assert.equal(r.simulated, true);
+    const again = await (await fetch(`${BASE}/api/demo/simulate`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ numericRef: order.numericRef }) })).json();
+    assert.equal(again.idempotent, true);
+  });
+
 });
