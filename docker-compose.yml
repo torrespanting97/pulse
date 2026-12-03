@@ -1,0 +1,12 @@
+services:
+  backend:
+    build: ./backend
+    ports: ["3000:3000"]
+    environment:
+      PORT: "3000"
+      # PEY_API_KEY: ${PEY_API_KEY:-}
+      # MQTT_BROKER: mqtt://mosquitto:1883
+    volumes: ["./config:/app/config:ro"]
+  mosquitto:
+    image: eclipse-mosquitto:2
+    ports: ["1883:1883"]
