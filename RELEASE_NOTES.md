@@ -18,3 +18,9 @@ Pasarela universal CoDi (Pey) -> hardware físico, sin comisiones ni registro.
 - Frontend: Vercel (`vercel.json` incluido) con VITE_API_URL al backend
 - Backend: Render/Railway/Fly o Raspberry Pi (`docker compose up`)
 - Demo video: grabar con docs/DEMO_VIDEO_SCRIPT.md y subir como no listado
+
+## v1.1.0 — Interfaces distintas y configurables
+- Cada dispositivo trae `ui` en config/devices.json: variant (barrier|locker|meter|charger|generic), theme, cta, successTitle/Body, idle/activeLabel, features, visual.
+- VerticalVisual: pluma a rayas que sube, rejilla de lockers (solo #04 se abre), parquímetro con display de placas y contador, cargador con batería/kW/tiempo restante.
+- Botones, tarifas, selector y éxito usan el color y textos de cada dispositivo; Landing lee /api/devices y pinta cada tarjeta con su tema.
+- Vender a un cliente nuevo = copiar un bloque en devices.json (variant reutilizable), sin tocar React ni el flujo de pagos.

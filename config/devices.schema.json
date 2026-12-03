@@ -1,1 +1,199 @@
-{"$schema":"http://json-schema.org/draft-07/schema#","additionalProperties":{"properties":{"actionType":{"enum":["PULSE","TIMER","CLOUD_ONLY"],"type":"string"},"hardware":{"properties":{"protocol":{"enum":["MQTT","WEBHOOK","NONE"],"type":"string"},"pulseMs":{"maximum":10000,"minimum":100,"type":"number"},"topic":{"type":"string"},"url":{"type":"string"}},"required":["protocol"],"type":"object"},"icon":{"enum":["barrier","lock","car","zap","washer","dumbbell","cart","door"],"type":"string"},"inputField":{"anyOf":[{"type":"null"},{"properties":{"key":{"type":"string"},"label":{"type":"string"},"placeholder":{"type":"string"}},"required":["key","label","placeholder"],"type":"object"}]},"pricing":{"items":{"properties":{"amount":{"minimum":0,"type":"number"},"durationSec":{"minimum":0,"type":"number"},"id":{"type":"string"},"label":{"type":"string"}},"required":["id","label","amount","durationSec"],"type":"object"},"minItems":1,"type":"array"},"subtitle":{"type":"string"},"title":{"type":"string"},"vertical":{"type":"string"}},"required":["vertical","title","subtitle","icon","actionType","hardware","pricing"],"type":"object"},"title":"Pulso devices.json","type":"object"}
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": {
+    "properties": {
+      "actionType": {
+        "enum": [
+          "PULSE",
+          "TIMER",
+          "CLOUD_ONLY"
+        ],
+        "type": "string"
+      },
+      "hardware": {
+        "properties": {
+          "protocol": {
+            "enum": [
+              "MQTT",
+              "WEBHOOK",
+              "NONE"
+            ],
+            "type": "string"
+          },
+          "pulseMs": {
+            "maximum": 10000,
+            "minimum": 100,
+            "type": "number"
+          },
+          "topic": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "protocol"
+        ],
+        "type": "object"
+      },
+      "icon": {
+        "enum": [
+          "barrier",
+          "lock",
+          "car",
+          "zap",
+          "washer",
+          "dumbbell",
+          "cart",
+          "door"
+        ],
+        "type": "string"
+      },
+      "inputField": {
+        "anyOf": [
+          {
+            "type": "null"
+          },
+          {
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "placeholder": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "key",
+              "label",
+              "placeholder"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "pricing": {
+        "items": {
+          "properties": {
+            "amount": {
+              "minimum": 0,
+              "type": "number"
+            },
+            "durationSec": {
+              "minimum": 0,
+              "type": "number"
+            },
+            "id": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "label",
+            "amount",
+            "durationSec"
+          ],
+          "type": "object"
+        },
+        "minItems": 1,
+        "type": "array"
+      },
+      "subtitle": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string"
+      },
+      "vertical": {
+        "type": "string"
+      },
+      "ui": {
+        "type": "object",
+        "properties": {
+          "variant": {
+            "enum": [
+              "barrier",
+              "locker",
+              "meter",
+              "charger",
+              "generic"
+            ],
+            "type": "string"
+          },
+          "cta": {
+            "type": "string"
+          },
+          "successTitle": {
+            "type": "string"
+          },
+          "successBody": {
+            "type": "string"
+          },
+          "idleLabel": {
+            "type": "string"
+          },
+          "activeLabel": {
+            "type": "string"
+          },
+          "theme": {
+            "type": "object",
+            "properties": {
+              "primary": {
+                "type": "string"
+              },
+              "accent": {
+                "type": "string"
+              },
+              "soft": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "primary",
+              "accent"
+            ]
+          },
+          "features": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "visual": {
+            "type": "object",
+            "properties": {
+              "unit": {
+                "type": "string"
+              },
+              "hint": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "variant"
+        ]
+      }
+    },
+    "required": [
+      "vertical",
+      "title",
+      "subtitle",
+      "icon",
+      "actionType",
+      "hardware",
+      "pricing"
+    ],
+    "type": "object"
+  },
+  "title": "Pulso devices.json",
+  "type": "object"
+}

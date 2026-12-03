@@ -1,1 +1,195 @@
-{"EV-CHARGER-02":{"actionType":"TIMER","hardware":{"protocol":"MQTT","topic":"pulso/EV-CHARGER-02/cmd"},"icon":"zap","inputField":{"key":"connector","label":"Número de conector","placeholder":"Ej. J1772-B"},"pricing":[{"amount":1.0,"durationSec":15,"id":"demo15","label":"15 seg (Prueba Demo)"},{"amount":25.0,"durationSec":1800,"id":"30m","label":"30 min de carga"}],"subtitle":"Suministro eléctrico automatizado por tiempo","title":"Cargador Nivel 2 - Bahía B","vertical":"Cargador Eléctrico"},"LOCKER-04":{"actionType":"PULSE","hardware":{"protocol":"MQTT","pulseMs":2000,"topic":"pulso/LOCKER-04/cmd"},"icon":"lock","inputField":null,"pricing":[{"amount":1.0,"durationSec":0,"id":"open","label":"Renta y apertura inmediata"}],"subtitle":"Apertura instantánea sin monedas ni apps","title":"Casillero Inteligente #04","vertical":"Smart Locker"},"PARQ-MTY-12":{"actionType":"CLOUD_ONLY","hardware":{"protocol":"NONE"},"icon":"car","inputField":{"key":"plate","label":"Placas del vehículo","placeholder":"Ej. SXY-123-A"},"pricing":[{"amount":1.0,"durationSec":1800,"id":"30m","label":"30 minutos"},{"amount":2.0,"durationSec":3600,"id":"1h","label":"1 hora"}],"subtitle":"Activa el tiempo de tu vehículo al instante","title":"Zona Centro - Cajón 12","vertical":"Parquímetro Digital"},"PLAZA-OUT-01":{"actionType":"PULSE","hardware":{"protocol":"MQTT","pulseMs":1500,"topic":"pulso/PLAZA-OUT-01/cmd"},"icon":"barrier","inputField":{"key":"ticketId","label":"Folio de boleto","placeholder":"Ej. B-4821"},"pricing":[{"amount":1.0,"durationSec":0,"id":"std","label":"Tarifa única estadía"}],"subtitle":"Escanea o ingresa tu boleto para levantar la pluma","title":"Salida Principal - Plaza Paseo","vertical":"Estacionamiento Plaza"}}
+{
+  "PLAZA-OUT-01": {
+    "vertical": "Estacionamiento Plaza",
+    "title": "Salida Principal - Plaza Paseo",
+    "subtitle": "Escanea o ingresa tu boleto para levantar la pluma",
+    "icon": "barrier",
+    "actionType": "PULSE",
+    "hardware": {
+      "protocol": "MQTT",
+      "topic": "pulso/PLAZA-OUT-01/cmd",
+      "pulseMs": 1500
+    },
+    "inputField": {
+      "key": "ticketId",
+      "label": "Folio de boleto",
+      "placeholder": "Ej. B-4821"
+    },
+    "pricing": [
+      {
+        "id": "std",
+        "label": "Tarifa única estadía",
+        "amount": 1.0,
+        "durationSec": 0
+      }
+    ],
+    "ui": {
+      "variant": "barrier",
+      "cta": "Levantar la pluma",
+      "successTitle": "¡Pluma levantada!",
+      "successBody": "Pase libre. La pluma se cierra sola tras tu salida.",
+      "idleLabel": "PLUMA CERRADA",
+      "activeLabel": "PLUMA ABIERTA — PASE LIBRE",
+      "theme": {
+        "primary": "#f59e0b",
+        "accent": "#facc15",
+        "soft": "#78350f"
+      },
+      "features": [
+        "Sin boleto físico ni fila en caja",
+        "Apertura en menos de 2 segundos",
+        "Sin comisiones: pagas $1.00, cobras $1.00"
+      ],
+      "visual": {
+        "unit": "BOLETO",
+        "hint": "La pluma sube al confirmar el pago"
+      }
+    }
+  },
+  "LOCKER-04": {
+    "vertical": "Smart Locker",
+    "title": "Casillero Inteligente #04",
+    "subtitle": "Apertura instantánea sin monedas ni apps",
+    "icon": "lock",
+    "actionType": "PULSE",
+    "hardware": {
+      "protocol": "MQTT",
+      "topic": "pulso/LOCKER-04/cmd",
+      "pulseMs": 2000
+    },
+    "inputField": null,
+    "pricing": [
+      {
+        "id": "open",
+        "label": "Renta y apertura inmediata",
+        "amount": 1.0,
+        "durationSec": 0
+      }
+    ],
+    "ui": {
+      "variant": "locker",
+      "cta": "Abrir casillero #04",
+      "successTitle": "¡Casillero abierto!",
+      "successBody": "Puerta #04 desbloqueada. Retira o guarda tus cosas.",
+      "idleLabel": "CASILLERO #04 — CERRADO",
+      "activeLabel": "CASILLERO #04 — ABIERTO",
+      "theme": {
+        "primary": "#8b5cf6",
+        "accent": "#c4b5fd",
+        "soft": "#4c1d95"
+      },
+      "features": [
+        "Sin monedas, sin llave, sin app que instalar",
+        "Tu puerta se abre solo con tu pago CoDi",
+        "Ideal para gimnasios, playas y oficinas"
+      ],
+      "visual": {
+        "unit": "CASILLERO 04",
+        "hint": "La chapa se desbloquea al confirmar el pago"
+      }
+    }
+  },
+  "PARQ-MTY-12": {
+    "vertical": "Parquímetro Digital",
+    "title": "Zona Centro - Cajón 12",
+    "subtitle": "Activa el tiempo de tu vehículo al instante",
+    "icon": "car",
+    "actionType": "CLOUD_ONLY",
+    "hardware": {
+      "protocol": "NONE"
+    },
+    "inputField": {
+      "key": "plate",
+      "label": "Placas del vehículo",
+      "placeholder": "Ej. SXY-123-A"
+    },
+    "pricing": [
+      {
+        "id": "30m",
+        "label": "30 minutos",
+        "amount": 1.0,
+        "durationSec": 1800
+      },
+      {
+        "id": "1h",
+        "label": "1 hora",
+        "amount": 2.0,
+        "durationSec": 3600
+      }
+    ],
+    "ui": {
+      "variant": "meter",
+      "cta": "Activar mi tiempo",
+      "successTitle": "¡Tiempo activado!",
+      "successBody": "Tu placa quedó registrada. El contador corre en el monitor.",
+      "idleLabel": "CAJÓN 12 — SIN TIEMPO",
+      "activeLabel": "CAJÓN 12 — TIEMPO ACTIVO",
+      "theme": {
+        "primary": "#0ea5e9",
+        "accent": "#7dd3fc",
+        "soft": "#0c4a6e"
+      },
+      "features": [
+        "Sin monedas ni app de parquímetro",
+        "Tu placa, no un ticket de papel",
+        "Te avisa cuando el tiempo se acaba"
+      ],
+      "visual": {
+        "unit": "CAJÓN 12",
+        "hint": "El tiempo corre desde la confirmación del pago"
+      }
+    }
+  },
+  "EV-CHARGER-02": {
+    "vertical": "Cargador Eléctrico",
+    "title": "Cargador Nivel 2 - Bahía B",
+    "subtitle": "Suministro eléctrico automatizado por tiempo",
+    "icon": "zap",
+    "actionType": "TIMER",
+    "hardware": {
+      "protocol": "MQTT",
+      "topic": "pulso/EV-CHARGER-02/cmd"
+    },
+    "inputField": {
+      "key": "connector",
+      "label": "Número de conector",
+      "placeholder": "Ej. J1772-B"
+    },
+    "pricing": [
+      {
+        "id": "demo15",
+        "label": "15 seg (Prueba Demo)",
+        "amount": 1.0,
+        "durationSec": 15
+      },
+      {
+        "id": "30m",
+        "label": "30 min de carga",
+        "amount": 25.0,
+        "durationSec": 1800
+      }
+    ],
+    "ui": {
+      "variant": "charger",
+      "cta": "Iniciar carga",
+      "successTitle": "¡Cargando!",
+      "successBody": "Energía suministrada. Se apaga sola al cumplir el tiempo.",
+      "idleLabel": "CARGADOR EN ESPERA",
+      "activeLabel": "CARGANDO — ENERGÍA ACTIVA",
+      "theme": {
+        "primary": "#10b981",
+        "accent": "#6ee7b7",
+        "soft": "#064e3b"
+      },
+      "features": [
+        "Carga por tiempo, sin suscripción",
+        "Apagado automático al cumplir la duración",
+        "Paga solo la energía que usas"
+      ],
+      "visual": {
+        "unit": "BAHÍA B · J1772",
+        "hint": "El contactor se cierra al confirmar el pago"
+      }
+    }
+  }
+}

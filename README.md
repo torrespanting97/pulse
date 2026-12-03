@@ -53,6 +53,29 @@ Solo agrega un bloque en `config/devices.json` — sin tocar React ni el flujo d
   "inputField": null, "pricing": [{ "id": "day", "label": "Pase de día", "amount": 1.00, "durationSec": 0 }] } }
 ```
 
+
+## La interfaz de cobro es el producto: todo es configurable
+
+Cada vertical se ve distinta **porque su bloque en `config/devices.json` lo dice**, no porque haya un `if` por nombre en React:
+
+```json
+"ui": {
+  "variant": "charger",            // barrier | locker | meter | charger | generic
+  "theme": { "primary": "#10b981", "accent": "#6ee7b7" },
+  "cta": "Iniciar carga",
+  "successTitle": "¡Cargando!",
+  "idleLabel": "CARGADOR EN ESPERA", "activeLabel": "CARGANDO — ENERGÍA ACTIVA",
+  "features": ["Carga por tiempo, sin suscripción", "..."],
+  "visual": { "unit": "BAHÍA B · J1772", "hint": "El contactor se cierra al confirmar el pago" }
+}
+```
+
+- **Pluma:** ámbar/negro, brazo a rayas que sube al pagar, boleto visible.
+- **Locker:** violeta, rejilla de 6 puertas, solo la #04 se abre.
+- **Parquímetro:** azul, aparato con display de placas y contador regresivo.
+- **Cargador EV:** verde, batería que se llena, kW y tiempo restante.
+- **Vender a un cliente nuevo:** copia un bloque, cambia `variant` (una plantilla visual reutilizable), colores, textos y tarifas. Sin tocar `App.tsx`, `DynamicCheckout` ni el flujo de pagos. El motor de cobro (`/codi/pn` → webhook idempotente → MQTT) es el mismo para todos.
+
 ## Desarrollo local
 
 ```bash

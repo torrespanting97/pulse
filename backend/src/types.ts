@@ -17,6 +17,20 @@ export interface DeviceConfig {
   hardware: { protocol: HardwareProtocol; topic?: string; url?: string; pulseMs?: number };
   inputField: { key: string; label: string; placeholder: string } | null;
   pricing: PricingTier[];
+  ui?: UiConfig;
+}
+
+
+export interface UiConfig {
+  variant: 'barrier' | 'locker' | 'meter' | 'charger' | 'generic';
+  cta?: string;
+  successTitle?: string;
+  successBody?: string;
+  idleLabel?: string;
+  activeLabel?: string;
+  theme?: { primary: string; accent: string; soft?: string };
+  features?: string[];
+  visual?: { unit?: string; hint?: string };
 }
 
 export type DevicesConfig = Record<string, DeviceConfig>;

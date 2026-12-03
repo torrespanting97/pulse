@@ -1,15 +1,27 @@
+import { useEffect, useState } from 'react';
+import type { DevicesConfig } from '../types';
+
+const API_URL = import.meta.env.VITE_API_URL || '';
+const VARIANT_ICON: Record<string, string> = { barrier: '🚧', locker: '🔒', meter: '🚗', charger: '⚡', generic: '📦' };
+
 export default function Landing({ onOpenDemo }: { onOpenDemo: () => void }) {
+  const [devices, setDevices] = useState<DevicesConfig | null>(null);
+  useEffect(() => {
+    fetch(`${API_URL}/api/devices`).then((r) => r.json()).then(setDevices).catch(() => {});
+  }, []);
   const steps = [
     { n: '1', t: 'Elige el servicio', d: 'Pluma, locker, parquímetro o cargador. Sin registro, sin app que instalar.' },
     { n: '2', t: 'Paga con CoDi — $1.00 MXN', d: 'Escribe tu celular a 10 dígitos. Pey dispara el push /codi/pn a tu banco.' },
     { n: '3', t: 'Se activa al instante', d: 'El webhook confirma el pago, el candado de idempotencia evita duplicados y MQTT enciende el equipo.' },
   ];
-  const verticals = [
-    { icon: '🚧', name: 'Plaza Comercial', desc: 'Levanta la pluma con tu folio de boleto.' },
-    { icon: '🔒', name: 'Smart Locker', desc: 'Abre tu casillero sin monedas ni apps.' },
-    { icon: '🚗', name: 'Parquímetro Digital', desc: 'Activa tiempo por placas, en la nube.' },
-    { icon: '⚡', name: 'Cargador EV', desc: 'Energía por tiempo, con apagado automático.' },
-  ];
+  const verticals = devices
+    ? Object.entries(devices).map(([id, d]) => ({ id, icon: VARIANT_ICON[d.ui?.variant || 'generic'] || '📦', name: d.vertical, desc: d.subtitle, primary: d.ui?.theme?.primary || '#10b981', cta: d.ui?.cta || 'Probar ahora' }))
+    : [
+        { id: 'PLAZA-OUT-01', icon: '🚧', name: 'Plaza Comercial', desc: 'Levanta la pluma con tu folio de boleto.', primary: '#f59e0b', cta: 'Levantar la pluma' },
+        { id: 'LOCKER-04', icon: '🔒', name: 'Smart Locker', desc: 'Abre tu casillero sin monedas ni apps.', primary: '#8b5cf6', cta: 'Abrir casillero #04' },
+        { id: 'PARQ-MTY-12', icon: '🚗', name: 'Parquímetro Digital', desc: 'Activa tiempo por placas, en la nube.', primary: '#0ea5e9', cta: 'Activar mi tiempo' },
+        { id: 'EV-CHARGER-02', icon: '⚡', name: 'Cargador EV', desc: 'Energía por tiempo, con apagado automático.', primary: '#10b981', cta: 'Iniciar carga' },
+      ];
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 font-sans">
       <header className="max-w-5xl mx-auto flex items-center justify-between px-4 py-5">
@@ -46,10 +58,11 @@ export default function Landing({ onOpenDemo }: { onOpenDemo: () => void }) {
           <p className="text-slate-400 text-sm mt-1">Agregar una quinta vertical son 10 líneas en <code className="text-emerald-300">config/devices.json</code>. Sin tocar la UI ni el flujo de pagos.</p>
           <div className="grid sm:grid-cols-2 md:grid-cols-4 gap-4 mt-5">
             {verticals.map((v) => (
-              <button key={v.name} onClick={onOpenDemo} className="text-left bg-slate-900 border border-slate-800 hover:border-emerald-500 rounded-2xl p-5 transition">
+              <button key={v.name} onClick={onOpenDemo} className="text-left bg-slate-900 border border-slate-800 rounded-2xl p-5 transition hover:-translate-y-0.5" style={{ borderTop: `4px solid ${v.primary}` }}>
                 <div className="text-3xl">{v.icon}</div>
                 <h3 className="font-bold mt-3">{v.name}</h3>
                 <p className="text-sm text-slate-400 mt-1">{v.desc}</p>
+                <span className="inline-block mt-3 text-xs font-bold px-2 py-1 rounded-full" style={{ background: v.primary, color: '#0f172a' }}>{v.cta} →</span>
               </button>
             ))}
           </div>

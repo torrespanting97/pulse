@@ -1,4 +1,5 @@
 import type { DeviceConfig } from '../types';
+import VerticalVisual from './VerticalVisual';
 
 export type HardwareState = 'IDLE' | 'ACTIVE';
 
@@ -10,26 +11,26 @@ interface Props {
   logs: string[];
   lastPayload: unknown;
   remainingSec: number | null;
+  selectedDurationSec: number;
 }
 
-export default function HardwareMonitor({ device, deviceId, state, inputValue, logs, lastPayload, remainingSec }: Props) {
+export default function HardwareMonitor({ device, deviceId, state, inputValue, logs, lastPayload, remainingSec, selectedDurationSec }: Props) {
   const active = state === 'ACTIVE';
   return (
     <section className="bg-slate-900 border border-slate-800 rounded-2xl p-6 flex flex-col justify-between">
       <div>
         <h3 className="text-sm font-semibold text-slate-400 uppercase tracking-wider mb-4">Monitor en vivo — Estado del actuador / servicio</h3>
-        <div className={`p-6 rounded-xl border-2 transition-all text-center ${active ? 'border-emerald-400 bg-emerald-500/20 shadow-lg shadow-emerald-500/10' : 'border-slate-800 bg-slate-950'}`}>
-          <div className="text-xs font-mono text-slate-400 mb-1">
-            PROTOCOLO: {device.hardware.protocol} {device.hardware.topic ? `(${device.hardware.topic})` : ''}
-          </div>
-          <div className="text-2xl font-black tracking-wide">{active ? '🟢 ACCIÓN EJECUTADA' : '⚪ EN ESPERA DE COBRO'}</div>
-          {active && device.actionType === 'TIMER' && remainingSec !== null && (
-            <div className="mt-2 text-emerald-300 font-mono">CARGANDO: {remainingSec}s restantes</div>
-          )}
-          {active && device.actionType === 'PULSE' && <div className="mt-2 text-emerald-300 font-mono">Relevador: CERRADO → ABIERTO (pulso {device.hardware.pulseMs || 1500} ms)</div>}
-          {inputValue && <div className="mt-2 text-sm text-emerald-300 font-mono">Target: {inputValue}</div>}
-          <div className="mt-2 text-xs text-slate-500">{deviceId} · {device.actionType}</div>
+        <VerticalVisual device={device} state={state} inputValue={inputValue} remainingSec={remainingSec} selectedDurationSec={selectedDurationSec} />
+        <div className="text-xs font-mono text-slate-400 mt-3 text-center">
+          PROTOCOLO: {device.hardware.protocol} {device.hardware.topic ? `(${device.hardware.topic})` : ''}
         </div>
+        {device.ui?.features && (
+          <ul className="mt-3 space-y-1">
+            {device.ui.features.map((f) => (
+              <li key={f} className="text-xs text-slate-400 flex gap-2"><span style={{ color: device.ui?.theme?.primary || '#10b981' }}>✓</span>{f}</li>
+            ))}
+          </ul>
+        )}
         {lastPayload !== null && (
           <div className="mt-4">
             <div className="text-xs font-semibold text-slate-400 mb-2">Último payload (Webhook Pey → Dispatcher)</div>

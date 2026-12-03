@@ -28,6 +28,7 @@ export default function App() {
   const [lastPayload, setLastPayload] = useState<unknown>(null);
   const [remainingSec, setRemainingSec] = useState<number | null>(null);
   const [simulated, setSimulated] = useState(false);
+  const [selectedDurationSec, setSelectedDurationSec] = useState(0);
   const sseRef = useRef<EventSource | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -37,7 +38,7 @@ export default function App() {
     fetch(`${API_URL}/api/devices`).then((r) => r.json()).then((data: DevicesConfig) => {
       setDevices(data);
       const first = Object.keys(data)[0];
-      if (first) setSelectedId(first);
+      if (first) { setSelectedId(first); setSelectedDurationSec(data[first].pricing[0]?.durationSec || 0); }
     }).catch(() => addLog('No se pudo cargar /api/devices — ¿backend en :3000?'));
     return () => { sseRef.current?.close(); if (timerRef.current) clearInterval(timerRef.current); };
   }, []);
@@ -47,7 +48,7 @@ export default function App() {
   function handleSelectDevice(id: string) {
     sseRef.current?.close();
     setSelectedId(id); setInputValue(''); setActiveOrder(null); setHardwareState('IDLE');
-    setLastPayload(null); setRemainingSec(null); setSimulated(false);
+    setLastPayload(null); setRemainingSec(null); setSimulated(false); setSelectedDurationSec(devices[id]?.pricing[0]?.durationSec || 0);
   }
 
   function handleOrder(order: OrderResponse) {
@@ -100,7 +101,8 @@ export default function App() {
           </div>
           <div className="flex flex-wrap gap-2" role="tablist" aria-label="Verticales">
             {Object.entries(devices).map(([id, dev]) => (
-              <button key={id} onClick={() => handleSelectDevice(id)} className={`px-3 py-1.5 rounded-lg text-sm font-medium transition ${selectedId === id ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}>{dev.vertical}</button>
+              <button key={id} onClick={() => handleSelectDevice(id)} style={selectedId === id ? { background: dev.ui?.theme?.primary || '#10b981', color: '#0f172a' } : undefined}
+                className={`px-3 py-1.5 rounded-lg text-sm font-medium transition ${selectedId === id ? '' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}>{dev.vertical}</button>
             ))}
           </div>
         </header>
@@ -111,7 +113,7 @@ export default function App() {
             <h2 className="text-xl font-bold mt-1">{device.title}</h2>
             <p className="text-sm text-slate-400 mb-6">{device.subtitle}</p>
             {!activeOrder ? (
-              <DynamicCheckout deviceId={selectedId} device={device} onLog={addLog} onOrder={handleOrder} onInputChange={setInputValue} />
+              <DynamicCheckout key={selectedId} deviceId={selectedId} device={device} onLog={addLog} onOrder={handleOrder} onInputChange={setInputValue} onTierChange={(d) => setSelectedDurationSec(d)} />
             ) : (
               <div className="text-center space-y-4 py-4">
                 {hardwareState === 'IDLE' ? (
@@ -128,15 +130,15 @@ export default function App() {
                 ) : (
                   <div className="py-6 space-y-2">
                     <div className="text-4xl">✅</div>
-                    <h3 className="text-xl font-bold text-emerald-400">¡Pago Confirmado!</h3>
-                    <p className="text-sm text-slate-300">Dispositivo <strong>{selectedId}</strong> activado sin comisiones.</p>
+                    <h3 className="text-xl font-bold" style={{ color: device.ui?.theme?.primary || "#10b981" }}>{device.ui?.successTitle || "¡Pago Confirmado!"}</h3>
+                    <p className="text-sm text-slate-300">{device.ui?.successBody || `Dispositivo ${selectedId} activado sin comisiones.`}</p>
                     <button onClick={() => { sseRef.current?.close(); setActiveOrder(null); setHardwareState('IDLE'); setRemainingSec(null); }} className="mt-4 text-xs text-slate-400 underline">Hacer otra operación</button>
                   </div>
                 )}
               </div>
             )}
           </section>
-          <HardwareMonitor device={device} deviceId={selectedId} state={hardwareState} inputValue={inputValue} logs={logs} lastPayload={lastPayload} remainingSec={remainingSec} />
+          <HardwareMonitor device={device} deviceId={selectedId} state={hardwareState} inputValue={inputValue} logs={logs} lastPayload={lastPayload} remainingSec={remainingSec} selectedDurationSec={selectedDurationSec} />
         </main>
         <p className="text-center text-xs text-slate-500 mt-8">Pulso v1.0.0 · Prueba en 30 s: elige vertical → celular 10 dígitos → “Enviar cobro” → “Simular Webhook Pey”.</p>
       </div>
