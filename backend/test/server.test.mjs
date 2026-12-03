@@ -32,7 +32,9 @@ describe('pulso backend', () => {
     const order = await checkout();
     assert.equal(order.amount, 1);
     assert.match(order.numericRef, /^\d{7}$/);
-    const hook = (ref) => fetch(`${BASE}/webhooks/pey`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ referenciaNumerica: ref, estatus: 'ACREDITADO' }) });
+    assert.equal(order.simulated, true);
+    assert.equal(order.qrFallback, null); // sin QR inventado
+    const hook = (ref) => fetch(`${BASE}/webhooks/pey`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'codi.pn.payment_received', numRef: ref, transactionId: '01TESTTXN', amount: 1 }) });
     const first = await (await hook(order.numericRef)).json();
     assert.equal(first.ok, true);
     assert.equal(first.executed.action, 'PULSE');
@@ -45,18 +47,34 @@ describe('pulso backend', () => {
   });
   test('webhook con estatus no pagado no ejecuta; orden desconocida 404', async () => {
     const order = await checkout('LOCKER-04', 'open');
-    const pending = await (await fetch(`${BASE}/webhooks/pey`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ referenciaNumerica: order.numericRef, estatus: 'PENDIENTE' }) })).json();
-    assert.equal(pending.ignoredStatus, 'PENDIENTE');
+    const pending = await (await fetch(`${BASE}/webhooks/pey`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'codi.qr.payment_received', numRef: order.numericRef, transactionId: '01TEST2', amount: 999 }) })).json();
+    assert.equal(pending.ok, false); // monto no coincide: no ejecuta
     const missing = await fetch(`${BASE}/webhooks/pey`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ referenciaNumerica: '0000000', estatus: 'ACREDITADO' }) });
     assert.equal(missing.status, 404);
   });
   test('TIMER (EV) y CLOUD_ONLY (parquímetro) despachan sin MQTT', async () => {
     const ev = await checkout('EV-CHARGER-02', 'demo15');
-    const evHook = await (await fetch(`${BASE}/webhooks/pey`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ referenciaNumerica: ev.numericRef, estatus: 'LIQUIDADO' }) })).json();
+    const evHook = await (await fetch(`${BASE}/webhooks/pey`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'codi.pn.payment_received', numRef: ev.numericRef, transactionId: '01TESTEV', amount: 1 }) })).json();
     assert.equal(evHook.executed.action, 'TIMER');
     assert.equal(evHook.executed.durationSec, 15);
     const parq = await checkout('PARQ-MTY-12', '30m');
-    const parqHook = await (await fetch(`${BASE}/webhooks/pey`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ referenciaNumerica: parq.numericRef, estatus: 'PAID' }) })).json();
+    const parqHook = await (await fetch(`${BASE}/webhooks/pey`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'codi.pn.payment_received', numRef: parq.numericRef, transactionId: '01TESTPQ', amount: 1 }) })).json();
     assert.equal(parqHook.dispatch.mode, 'cloud-only');
+  });
+  test('webhook legacy {referenciaNumerica, ACREDITADO} sigue aceptado (compat curl)', async () => {
+    const order = await checkout('LOCKER-04', 'open');
+    const r = await (await fetch(`${BASE}/webhooks/pey`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ referenciaNumerica: order.numericRef, estatus: 'ACREDITADO' }) })).json();
+    assert.equal(r.ok, true);
+  });
+  test('QR real en modo simulado no inventa qrString; config/status dice por qué', async () => {
+    const order = await checkout();
+    const qr = await (await fetch(`${BASE}/api/orders/${order.numericRef}/qr`, { method: 'POST' })).json();
+    assert.equal(qr.simulated, true);
+    assert.equal(qr.qrString, null);
+    const status = await (await fetch(`${BASE}/api/config/status`)).json();
+    assert.equal(status.peyConfigured, false);
+    assert.match(status.hint, /MODO SIMULADO/);
+    const log = await (await fetch(`${BASE}/api/webhooks/log`)).json();
+    assert.ok(Array.isArray(log));
   });
 });

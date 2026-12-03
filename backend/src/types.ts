@@ -48,6 +48,8 @@ export interface Order {
   metadata: Record<string, string>;
   createdAt: string;
   executedAt?: string;
+  peyTransactionId?: string;
+  codiId?: string;
 }
 
 export interface CommandPayload {

@@ -29,7 +29,11 @@ function loadDevices(): DevicesConfig {
 
 export const DEVICES = loadDevices();
 export const PORT = Number(process.env.PORT || 3000);
-export const PEY_API_URL = process.env.PEY_API_URL || 'https://api.pey.mx/codi/pn';
+export const PEY_BASE_URL = (process.env.PEY_API_URL || 'https://api.pey.mx').replace(/\/codi\/pn$/, '').replace(/\/$/, '');
+export const PEY_API_URL = `${PEY_BASE_URL}/codi/pn`;
 export const PEY_API_KEY = process.env.PEY_API_KEY || '';
+export const PEY_BANK_ACCOUNT_ID = process.env.PEY_BANK_ACCOUNT_ID || '';
+export const PEY_WEBHOOK_SECRET = process.env.PEY_WEBHOOK_SECRET || '';
+export const PUBLIC_URL = (process.env.PUBLIC_URL || '').replace(/\/$/, '');
 export const MQTT_BROKER = process.env.MQTT_BROKER || '';
 export const MQTT_ENABLED = process.env.MQTT_ENABLED !== 'false' && Boolean(MQTT_BROKER);

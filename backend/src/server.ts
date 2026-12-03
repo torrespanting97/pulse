@@ -3,10 +3,10 @@ import { cors } from 'hono/cors';
 import { serve } from '@hono/node-server';
 import { streamSSE } from 'hono/streaming';
 import crypto from 'node:crypto';
-import { DEVICES, PORT } from './config.js';
+import { DEVICES, PEY_API_KEY, PEY_BANK_ACCOUNT_ID, PEY_WEBHOOK_SECRET, PORT, PUBLIC_URL } from './config.js';
 import { dispatch, mqttConnected } from './dispatcher.js';
-import { sendCodiPush } from './pey.js';
-import { dispatchLog, orders } from './store.js';
+import { createCodiQr, getTransaction, sendCodiPush } from './pey.js';
+import { dispatchLog, logWebhook, orders, webhookLog } from './store.js';
 import type { Order } from './types.js';
 
 export const app = new Hono();
@@ -20,11 +20,26 @@ function notifyClients(numericRef: string, payload: object) {
   subs.forEach((send) => { try { send(msg); } catch { /* cliente desconectado */ } });
 }
 
-const PAID = ['ACREDITADO', 'LIQUIDADO', 'PAID'];
-const isPaid = (s: unknown) => typeof s === 'string' && PAID.includes(s.toUpperCase());
+// Formato REAL de Pey (docs.pey.mx): type codi.pn.payment_received / codi.qr.payment_received.
+// Se mantiene el formato legacy {referenciaNumerica, estatus: ACREDITADO} solo para
+// pruebas manuales con curl; el botón "Simular" del frontend ya usa el formato real.
+const REAL_PAID_TYPES = ['codi.pn.payment_received', 'codi.qr.payment_received'];
+const LEGACY_PAID = ['ACREDITADO', 'LIQUIDADO', 'PAID'];
 
-app.get('/', (c) => c.json({ service: 'pulso-codi', version: '1.0.0', status: 'ok', devices: Object.keys(DEVICES).length, mqtt: mqttConnected() }));
-app.get('/health', (c) => c.json({ ok: true, mqtt: mqttConnected(), devices: Object.keys(DEVICES) }));
+app.get('/', (c) => c.json({ service: 'pulso-codi', version: '1.2.0', status: 'ok', devices: Object.keys(DEVICES).length, mqtt: mqttConnected(), peyConfigured: Boolean(PEY_API_KEY) }));
+app.get('/health', (c) => c.json({ ok: true, mqtt: mqttConnected(), devices: Object.keys(DEVICES), peyConfigured: Boolean(PEY_API_KEY) }));
+
+/** Diagnóstico en 1 llamada: ¿por qué el pago real no llega? Ver docs/PEY_REAL.md */
+app.get('/api/config/status', (c) => c.json({
+  peyConfigured: Boolean(PEY_API_KEY),
+  bankAccountConfigured: Boolean(PEY_BANK_ACCOUNT_ID),
+  webhookSecretConfigured: Boolean(PEY_WEBHOOK_SECRET),
+  webhookUrl: PUBLIC_URL ? `${PUBLIC_URL}/webhooks/pey` : '(sin PUBLIC_URL: Pey no puede llamar a localhost — despliega o usa un túnel)',
+  mqtt: mqttConnected(),
+  hint: !PEY_API_KEY
+    ? 'MODO SIMULADO: sin PEY_API_KEY no se envía ningún push real. Crea la key en portal.mipey.mx/developers.'
+    : 'Pey configurado. El push real expira a los 360 s; el webhook debe llegar a una URL pública HTTPS.',
+}));
 app.get('/api/devices', (c) => c.json(DEVICES));
 app.get('/api/devices/:id', (c) => {
   const d = DEVICES[c.req.param('id')];
@@ -35,6 +50,7 @@ app.get('/api/orders/:numericRef', (c) => {
   return o ? c.json(o) : c.json({ error: 'Orden no encontrada' }, 404);
 });
 app.get('/api/dispatch-log', (c) => c.json(dispatchLog.slice(0, 20)));
+app.get('/api/webhooks/log', (c) => c.json(webhookLog.slice(0, 20)));
 
 app.post('/api/checkout', async (c) => {
   const body = await c.req.json().catch(() => ({}));
@@ -53,42 +69,94 @@ app.post('/api/checkout', async (c) => {
     metadata: (metadata as Record<string, string>) || {}, createdAt: new Date().toISOString(),
   };
   orders.set(numericRef, order);
-  const pey = await sendCodiPush({
-    celularCliente: customerPhone, monto: tier.amount,
-    concepto: device.title.slice(0, 30), referenciaNumerica: numericRef,
+  // Si Pey falla (key inválida, CoDi no habilitado, teléfono inválido…), NO se finge
+  // una pantalla de espera: se borra la orden y se devuelve el error real de Pey.
+  let pey;
+  try {
+    pey = await sendCodiPush({
+      amount: tier.amount,
+      phoneNumber: customerPhone,
+      concept: device.title.slice(0, 40),
+      numRef: numericRef,
+      metadata: { deviceId: deviceId as string, orderId, ...(order.metadata || {}) },
+    });
+  } catch (e) {
+    orders.delete(numericRef);
+    return c.json({ error: `Pey rechazó el cobro: ${(e as Error).message}`, simulated: false }, 502);
+  }
+  order.peyTransactionId = pey.transactionId;
+  order.codiId = pey.codiId;
+  return c.json({
+    orderId, numericRef, amount: tier.amount, simulated: pey.simulated,
+    transactionId: pey.transactionId ?? null, codiId: pey.codiId ?? null,
+    qrFallback: null, // sin QR inventado: el QR real se genera con POST /api/orders/:ref/qr
   });
-  return c.json({ orderId, numericRef, amount: tier.amount, simulated: pey.simulated, qrFallback: pey.qrString });
 });
 
-/** Webhook Pey + candado de idempotencia. Segundo envío con la misma ref NO re-ejecuta. */
+/** QR CoDi REAL de respaldo para una orden existente (POST /codi/qr). */
+app.post('/api/orders/:numericRef/qr', async (c) => {
+  const order = orders.get(c.req.param('numericRef'));
+  if (!order) return c.json({ error: 'Orden no encontrada' }, 404);
+  if (order.status !== 'PENDING') return c.json({ error: `Orden ya ${order.status}` }, 409);
+  const device = DEVICES[order.deviceId];
+  let qr;
+  try {
+    qr = await createCodiQr({ amount: order.amount, concept: device.title.slice(0, 40), numRef: order.numericRef, generateImage: true });
+  } catch (e) {
+    return c.json({ error: `Pey rechazó el QR: ${(e as Error).message}` }, 502);
+  }
+  return c.json({ simulated: qr.simulated, qrId: qr.id ?? null, qrString: qr.qrString ?? null, qrImage: qr.qrImage ?? null, numericRef: order.numericRef, amount: order.amount });
+});
+
+/**
+ * Webhook Pey + candado de idempotencia. Segundo envío con la misma ref NO re-ejecuta.
+ * Formato real: { type: "codi.pn.payment_received", numRef, transactionId, amount, ... }
+ * Si hay API key y transactionId, se confirma en Pey (GET /transaction/{id} debe ser PAID
+ * y con el mismo monto) antes de ejecutar. Sin API key (demo local) se acepta el webhook
+ * tal cual — ese es el camino del botón "Simular Webhook Pey".
+ */
 app.post('/webhooks/pey', async (c) => {
   const body = await c.req.json().catch(() => ({})) as Record<string, unknown>;
-  const numericRef = String(body.referenciaNumerica ?? body.numericRef ?? '');
-  const status = body.estatus ?? body.status;
+  const type = typeof body.type === 'string' ? body.type : '';
+  const numericRef = String(body.numRef ?? body.referenciaNumerica ?? body.numericRef ?? '');
+  const transactionId = typeof body.transactionId === 'string' ? body.transactionId : undefined;
+  const amount = typeof body.amount === 'number' ? body.amount : undefined;
+  const legacyStatus = body.estatus ?? body.status;
+  const isRealPaid = REAL_PAID_TYPES.includes(type);
+  const isLegacyPaid = typeof legacyStatus === 'string' && LEGACY_PAID.includes(legacyStatus.toUpperCase());
+  const log = (accepted: boolean, detail: string) => logWebhook({ at: new Date().toISOString(), type: type || String(legacyStatus ?? 'sin-type'), numRef: numericRef, transactionId, amount, accepted, detail, raw: body });
+
   const order = orders.get(numericRef);
-  if (!order) return c.json({ ok: false, reason: 'Orden no encontrada' }, 404);
-  if (order.status !== 'PENDING') {
-    return c.json({ ok: true, idempotent: true, status: order.status });
+  if (!order) { log(false, 'Orden no encontrada para este numRef'); return c.json({ ok: false, reason: 'Orden no encontrada' }, 404); }
+  if (order.status !== 'PENDING') { log(true, `Idempotente: orden ya ${order.status}, no se re-ejecuta`); return c.json({ ok: true, idempotent: true, status: order.status }); }
+  if (!isRealPaid && !isLegacyPaid) { log(false, `Tipo/estatus no es pago: ${type || legacyStatus}`); return c.json({ ok: true, ignoredType: type || legacyStatus }); }
+  if (amount !== undefined && amount !== order.amount) { log(false, `Monto no coincide: webhook ${amount} vs orden ${order.amount}`); return c.json({ ok: false, reason: 'Monto no coincide con la orden' }, 400); }
+  if (PEY_API_KEY && transactionId && !transactionId.startsWith('SIM-')) {
+    const txn = await getTransaction(transactionId);
+    if (!txn || txn.status !== 'PAID' || txn.amount !== order.amount) {
+      log(false, `Pey no confirma PAID para ${transactionId} (status=${txn?.status ?? '?'})`);
+      return c.json({ ok: true, ignoredStatus: 'not-confirmed-by-pey', peyStatus: txn?.status ?? null });
+    }
   }
-  if (!isPaid(status)) return c.json({ ok: true, ignoredStatus: status ?? null });
   order.status = 'EXECUTED';
   order.executedAt = new Date().toISOString();
+  if (transactionId) order.peyTransactionId = transactionId;
   const device = DEVICES[order.deviceId];
   const executed = await dispatch(order.deviceId, device, order);
+  log(true, `Ejecutado: ${executed.mode} ${executed.detail}`);
   notifyClients(numericRef, { event: 'PAYMENT_CONFIRMED', order, commandPayload: executed.payload, dispatch: executed });
   return c.json({ ok: true, executed: executed.payload, dispatch: executed });
 });
 
-// Atajo de demo: mismo código que el webhook, sin fingir que Pey lo envió.
+// Atajo de demo: mismo código que el webhook real, sin fingir que Pey lo envió.
 app.post('/api/demo/simulate', async (c) => {
   const body = await c.req.json().catch(() => ({})) as Record<string, unknown>;
-  const numericRef = String(body.numericRef ?? '');
+  const numericRef = String(body.numericRef ?? body.numRef ?? '');
   const order = orders.get(numericRef);
   if (!order) return c.json({ ok: false, reason: 'Orden no encontrada' }, 404);
-  // Reutiliza la ruta del webhook para no duplicar la lógica de idempotencia.
   const res = await app.request('/webhooks/pey', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ referenciaNumerica: numericRef, estatus: 'ACREDITADO' }),
+    body: JSON.stringify({ type: 'codi.pn.payment_received', numRef: numericRef, transactionId: `SIM-${numericRef}`, amount: order.amount, concept: 'Simulación demo' }),
   });
   const data = await res.json();
   return c.json(data, res.status === 404 ? 404 : 200);
@@ -109,8 +177,7 @@ app.get('/api/stream/:numericRef', (c) => {
   });
 });
 
-// Solo arranca el servidor cuando se ejecuta directamente (tests importan `app` sin levantar puerto).
 if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith('/server.js') || process.argv[1]?.endsWith('server.ts')) {
   serve({ fetch: app.fetch, port: PORT });
-  console.log(`Pulso Gateway corriendo en puerto ${PORT} — ${Object.keys(DEVICES).length} dispositivos`);
+  console.log(`Pulso Gateway corriendo en puerto ${PORT} — ${Object.keys(DEVICES).length} dispositivos — Pey: ${PEY_API_KEY ? 'configurado' : 'MODO SIMULADO (sin PEY_API_KEY)'}`);
 }

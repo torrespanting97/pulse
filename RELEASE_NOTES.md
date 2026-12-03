@@ -24,3 +24,10 @@ Pasarela universal CoDi (Pey) -> hardware físico, sin comisiones ni registro.
 - VerticalVisual: pluma a rayas que sube, rejilla de lockers (solo #04 se abre), parquímetro con display de placas y contador, cargador con batería/kW/tiempo restante.
 - Botones, tarifas, selector y éxito usan el color y textos de cada dispositivo; Landing lee /api/devices y pinta cada tarjeta con su tema.
 - Vender a un cliente nuevo = copiar un bloque en devices.json (variant reutilizable), sin tocar React ni el flujo de pagos.
+
+## v1.2.0 — Pago REAL con Pey (contrato docs.pey.mx v. 2026-10-20)
+- BUG CORREGIDO: v1.0-1.1 enviaba a /codi/pn campos inventados (celularCliente/monto/...) y esperaba un webhook inventado (referenciaNumerica/ACREDITADO). Por eso solo funcionaba simulando.
+- Real: POST /codi/pn {amount, phoneNumber, concept, numRef, expiration:360} -> {transactionId, codiId}; POST /codi/qr real como respaldo; webhook real {type: codi.pn.payment_received, numRef, transactionId, amount} + confirmación GET /transaction/{id} (PAID + mismo monto) antes de ejecutar; rechazo por monto distinto.
+- Sin PEY_API_KEY no hay QR falso: la UI dice MODO SIMULADO y muestra transactionId/codiId cuando el push es real.
+- Nuevos: GET /api/config/status (diagnóstico), GET /api/webhooks/log, POST /api/orders/:ref/qr. Docs en docs/PEY_REAL.md (key, cuenta ACTIVE, URL pública/túnel ngrok, prueba $1 — Pey no tiene sandbox).
+- Tests: 10/10 (3 nuevos de contrato Pey + 2 de webhook real/mismatch/QR simulado).

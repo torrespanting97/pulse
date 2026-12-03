@@ -1,40 +1,108 @@
-import { PEY_API_KEY, PEY_API_URL } from './config.js';
+import { PEY_API_KEY, PEY_BANK_ACCOUNT_ID, PEY_BASE_URL } from './config.js';
+
+/**
+ * Cliente Pey — contrato REAL según https://docs.pey.mx/openapi.json (v. 2026-10-20).
+ * La v1.0 enviaba campos inventados (celularCliente/monto/concepto/referenciaNumerica)
+ * que Pey rechaza con 400 INCOMPLETE_PARAMETERS. Los campos reales son:
+ *
+ *   POST /codi/pn  { amount, phoneNumber, concept, numRef, expiration?, bankAccountId?, metadata? }
+ *     -> 200 { transactionId (ULID), codiId (folio Banxico, 20 dígitos) }
+ *   POST /codi/qr  { amount, concept, numRef, expiration?, generateImage?, bankAccountId?, metadata? }
+ *     -> 201 { id (IDC Banxico), qrString, qrImage? }
+ *   GET  /transaction/{id} -> { id, status: PENDING|PAID, amount, paymentMethod: CODI, payableType: API_CODI_PN|API_CODI_QR }
+ *
+ * Webhook real (header `webhook-signature: v1,…`):
+ *   { type: "codi.pn.payment_received" | "codi.qr.payment_received",
+ *     numRef, transactionId, amount, concept, datePaid, apiKeyId, codiQrId? }
+ * No hay sandbox en Pey: las pruebas reales son en producción con montos pequeños ($0.01–$1).
+ * Sin PEY_API_KEY NO se llama a la red y se devuelve simulated:true — nunca un QR falso.
+ */
 
 export interface PeyPushRequest {
-  celularCliente: string;
-  monto: number;
-  concepto: string;
-  referenciaNumerica: string;
+  amount: number;
+  phoneNumber: string;
+  concept: string;
+  numRef: string;
+  metadata?: Record<string, string | number | boolean>;
 }
 
 export interface PeyPushResponse {
   simulated: boolean;
-  qrString?: string;
+  transactionId?: string;
+  codiId?: string;
   raw?: unknown;
 }
 
-/**
- * Cliente aislado para Pey /codi/pn.
- * Sin PEY_API_KEY devuelve modo simulado (QR de respaldo) y NO llama a la red:
- * así los jueces pueden probar el flujo completo sin saldo ni credenciales.
- * Con clave, hace POST real con timeout de 10 s.
- */
-export async function sendCodiPush(req: PeyPushRequest): Promise<PeyPushResponse> {
-  const qrString = `CODI|${req.referenciaNumerica}|${req.monto.toFixed(2)}`;
-  if (!PEY_API_KEY) return { simulated: true, qrString };
+export interface PeyQrResponse {
+  simulated: boolean;
+  id?: string;
+  qrString?: string;
+  qrImage?: string | null;
+  raw?: unknown;
+}
+
+async function peyFetch(path: string, body: unknown): Promise<unknown> {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), 10_000);
   try {
-    const res = await fetch(PEY_API_URL, {
+    const res = await fetch(`${PEY_BASE_URL}${path}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${PEY_API_KEY}` },
-      body: JSON.stringify(req),
+      body: JSON.stringify(body),
       signal: ctrl.signal,
     });
     const raw = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(`Pey ${res.status}: ${JSON.stringify(raw).slice(0, 300)}`);
-    const r = raw as Record<string, unknown>;
-    return { simulated: false, qrString: typeof r.qrString === 'string' ? r.qrString : qrString, raw };
+    if (!res.ok) {
+      const err = (raw as { error?: { message?: string; type?: string } }).error;
+      throw new Error(`Pey ${res.status}: ${err?.message || JSON.stringify(raw).slice(0, 300)} (${err?.type || 'unknown'})`);
+    }
+    return raw;
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+export async function sendCodiPush(req: PeyPushRequest): Promise<PeyPushResponse> {
+  if (!PEY_API_KEY) return { simulated: true };
+  const body: Record<string, unknown> = {
+    amount: req.amount,
+    phoneNumber: req.phoneNumber,
+    concept: req.concept.slice(0, 40),
+    numRef: req.numRef,
+    expiration: 360, // mínimo permitido por Pey para /codi/pn
+    ...(PEY_BANK_ACCOUNT_ID ? { bankAccountId: PEY_BANK_ACCOUNT_ID } : {}),
+    ...(req.metadata ? { metadata: req.metadata } : {}),
+  };
+  const raw = (await peyFetch('/codi/pn', body)) as { transactionId?: string; codiId?: string };
+  return { simulated: false, transactionId: raw.transactionId, codiId: raw.codiId, raw };
+}
+
+export async function createCodiQr(req: { amount: number; concept: string; numRef: string; generateImage?: boolean }): Promise<PeyQrResponse> {
+  if (!PEY_API_KEY) return { simulated: true };
+  const raw = (await peyFetch('/codi/qr', {
+    amount: req.amount,
+    concept: req.concept.slice(0, 40),
+    numRef: req.numRef,
+    expiration: 0, // 0 = no expira (el push ya caduca a los 360 s; el QR es el respaldo)
+    generateImage: req.generateImage ?? false,
+    ...(PEY_BANK_ACCOUNT_ID ? { bankAccountId: PEY_BANK_ACCOUNT_ID } : {}),
+  })) as { id?: string; qrString?: string; qrImage?: string | null };
+  return { simulated: false, id: raw.id, qrString: raw.qrString, qrImage: raw.qrImage, raw };
+}
+
+/** Confirmación en Pey antes de ejecutar: un webhook avisa, GET /transaction/{id} prueba. */
+export async function getTransaction(id: string): Promise<{ status: string; amount: number } | null> {
+  if (!PEY_API_KEY) return null;
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 10_000);
+  try {
+    const res = await fetch(`${PEY_BASE_URL}/transaction/${encodeURIComponent(id)}`, {
+      headers: { Authorization: `Bearer ${PEY_API_KEY}` },
+      signal: ctrl.signal,
+    });
+    if (!res.ok) return null;
+    const raw = (await res.json()) as { status?: string; amount?: number };
+    return { status: raw.status || '', amount: raw.amount ?? 0 };
   } finally {
     clearTimeout(t);
   }

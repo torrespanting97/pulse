@@ -28,6 +28,8 @@ export default function App() {
   const [lastPayload, setLastPayload] = useState<unknown>(null);
   const [remainingSec, setRemainingSec] = useState<number | null>(null);
   const [simulated, setSimulated] = useState(false);
+  const [qrData, setQrData] = useState<{ qrString?: string | null; qrImage?: string | null; simulated?: boolean } | null>(null);
+  const [qrError, setQrError] = useState('');
   const [selectedDurationSec, setSelectedDurationSec] = useState(0);
   const sseRef = useRef<EventSource | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -52,7 +54,7 @@ export default function App() {
   }
 
   function handleOrder(order: OrderResponse) {
-    setActiveOrder(order); setSimulated(order.simulated);
+    setActiveOrder(order); setSimulated(order.simulated); setQrData(null); setQrError('');
     const sse = new EventSource(`${API_URL}/api/stream/${order.numericRef}`);
     sseRef.current = sse;
     sse.onmessage = (ev) => {
@@ -78,12 +80,22 @@ export default function App() {
     sse.onerror = () => { /* EventSource reintenta solo */ };
   }
 
+  async function generateRealQr() {
+    if (!activeOrder) return;
+    setQrError('');
+    const res = await fetch(`${API_URL}/api/orders/${activeOrder.numericRef}/qr`, { method: 'POST' });
+    const data = await res.json();
+    if (!res.ok) { setQrError(data.error || 'No se pudo generar el QR'); return; }
+    setQrData(data);
+    addLog(data.simulated ? 'QR solicitado en modo simulado (sin PEY_API_KEY)' : `QR CoDi real generado (IDC: ${data.qrId})`);
+  }
+
   async function simulateWebhook() {
     if (!activeOrder) return;
     addLog('Simular Webhook Pey -> POST /webhooks/pey { estatus: ACREDITADO }');
     await fetch(`${API_URL}/webhooks/pey`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ referenciaNumerica: activeOrder.numericRef, estatus: 'ACREDITADO' }),
+      body: JSON.stringify({ type: 'codi.pn.payment_received', numRef: activeOrder.numericRef, transactionId: `SIM-${activeOrder.numericRef}`, amount: activeOrder.amount, concept: 'Simulación demo' }),
     });
   }
 
@@ -119,10 +131,23 @@ export default function App() {
                 {hardwareState === 'IDLE' ? (
                   <>
                     <div className="inline-block px-3 py-1 rounded-full bg-amber-500/20 text-amber-300 text-xs font-semibold">Esperando aprobación en tu app bancaria…</div>
-                    <p className="text-sm text-slate-300">Aprueba la notificación push por <strong>${activeOrder.amount.toFixed(2)} MXN</strong> o escanea el respaldo:</p>
-                    <div className="bg-white text-slate-950 font-mono text-xs p-4 rounded-xl inline-block break-all">[QR CoDi Dinámico: {activeOrder.qrFallback}]</div>
-                    <p className="text-xs text-slate-500">Ref: {activeOrder.numericRef} {simulated && '· modo simulado (sin PEY_API_KEY)'}</p>
-                    <div className="pt-2">
+                    <p className="text-sm text-slate-300">Aprueba la notificación push por <strong>${activeOrder.amount.toFixed(2)} MXN</strong> en tu app bancaria.</p>
+                    {simulated ? (
+                      <div className="bg-amber-500/15 border border-amber-500/40 text-amber-200 text-xs rounded-xl p-3 text-left">
+                        <strong>MODO SIMULADO — no se envió ningún push real.</strong><br />Sin PEY_API_KEY el backend no llama a Pey. Para el pago real sigue docs/PEY_REAL.md (API key + cuenta bancaria + URL pública).
+                      </div>
+                    ) : (
+                      <div className="bg-slate-950 border border-slate-700 text-xs rounded-xl p-3 text-left font-mono break-all">
+                        Push CoDi enviado vía Pey.<br />transactionId: {activeOrder.transactionId}<br />codiId (Banxico): {activeOrder.codiId}<br />Expira en 360 s.
+                      </div>
+                    )}
+                    {qrData?.qrImage && <img src={`data:image/png;base64,${qrData.qrImage}`} alt="QR CoDi real" className="mx-auto w-48 rounded-xl bg-white p-2" />}
+                    {qrData?.qrString && <div className="bg-white text-slate-950 font-mono text-[10px] p-3 rounded-xl break-all text-left">{qrData.qrString}</div>}
+                    {qrData?.simulated && <p className="text-xs text-amber-300">QR en modo simulado: sin PEY_API_KEY no hay QR real.</p>}
+                    {qrError && <p className="text-xs text-red-400">{qrError}</p>}
+                    <p className="text-xs text-slate-500">Ref: {activeOrder.numericRef}</p>
+                    <div className="pt-2 flex flex-col gap-2 items-center">
+                      <button onClick={generateRealQr} className="text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 px-4 py-2 rounded-lg border border-slate-700">Generar QR CoDi real (respaldo)</button>
                       <button onClick={simulateWebhook} className="text-xs bg-slate-800 hover:bg-slate-700 text-emerald-400 px-4 py-2 rounded-lg border border-slate-700">⚡ Simular Webhook Pey (Modo Juez / Sandbox)</button>
                       <p className="text-xs text-slate-500 mt-2">Sin saldo bancario: dispara el webhook de prueba con candado de idempotencia.</p>
                     </div>

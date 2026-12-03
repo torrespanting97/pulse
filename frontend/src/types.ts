@@ -21,4 +21,4 @@ export interface UiConfig {
 }
 
 export type DevicesConfig = Record<string, DeviceConfig>;
-export interface OrderResponse { orderId: string; numericRef: string; amount: number; simulated: boolean; qrFallback: string }
+export interface OrderResponse { orderId: string; numericRef: string; amount: number; simulated: boolean; qrFallback: string | null; transactionId?: string | null; codiId?: string | null }
