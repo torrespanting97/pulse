@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: pulso-backend
+    env: docker
+    dockerfilePath: ./backend/Dockerfile
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: "3000"
+      - key: PEY_API_KEY
+        sync: false
+      - key: PEY_BANK_ACCOUNT_ID
+        sync: false
+      - key: PEY_WEBHOOK_SECRET
+        sync: false
+      - key: PUBLIC_URL
+        sync: false
+      - key: MQTT_BROKER
+        sync: false

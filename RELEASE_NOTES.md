@@ -39,3 +39,8 @@ Pasarela universal CoDi (Pey) -> hardware físico, sin comisiones ni registro.
 - QR con expiration 1800 s (30 min): un QR CoDi se puede pagar varias veces; sin expiración, doble pago infinito. Se guarda codiQrId en la orden y el webhook lo valida.
 - Simular ya no finge un webhook de Pey: POST /api/demo/simulate ejecuta por el mismo camino.
 - Tests: 12/12 (webhook anidado + webhook-id, simulate, metadata customData, QR expiration).
+
+## v1.2.2 — Public URL para el webhook
+- Nueva guía docs/PUBLIC_URL.md: túnel rápido (ngrok / Cloudflare) vs despliegue permanente en Render.
+- render.yaml incluido: Render detecta el backend (Dockerfile, plan Free, /health).
+- Sin esto Pey no puede llamar al webhook: localhost no es alcanzable desde internet.
