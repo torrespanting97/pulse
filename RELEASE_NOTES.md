@@ -48,3 +48,11 @@ Pasarela universal CoDi (Pey) -> hardware físico, sin comisiones ni registro.
 ## v1.2.3 — Dockerfile multi-stage para Render
 - El despliegue en Render fallaba: `npm install --omit=dev` + `npm run build` → `tsc: not found`.
 - Dockerfile ahora en dos etapas: build instala todo (incl. TypeScript) y compila; runtime instala solo producción y copia el dist.
+
+## v1.2.4 — Firma Standard Webhooks: secreto whsec_ es base64
+- Bug detectado en vivo: Pey firma con la clave = bytes base64-decodificados del
+  secreto `whsec_...`; el backend usaba el texto literal y TODOS los webhooks
+  reales fallaban con "firma inválida". Ahora `webhookVerify.ts` decodifica el
+  secreto (secretos sin prefijo se usan tal cual). Verificado en vivo en local:
+  firma con clave decodificada -> 200 y orden EXECUTED.
+- Tests: 14/14 (2 nuevos de verificación whsec_).

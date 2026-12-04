@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import { DEVICES, PEY_API_KEY, PEY_BANK_ACCOUNT_ID, PEY_WEBHOOK_SECRET, PORT, PUBLIC_URL } from './config.js';
 import { dispatch, mqttConnected } from './dispatcher.js';
 import { createCodiQr, getTransaction, sendCodiPush } from './pey.js';
+import { verifyWebhookSignature } from './webhookVerify.js';
 import { dispatchLog, logWebhook, orders, seenWebhookIds, webhookLog } from './store.js';
 import type { Order } from './types.js';
 
@@ -26,7 +27,7 @@ function notifyClients(numericRef: string, payload: object) {
 const REAL_PAID_TYPES = ['codi.pn.payment_received', 'codi.qr.payment_received'];
 const LEGACY_PAID = ['ACREDITADO', 'LIQUIDADO', 'PAID'];
 
-app.get('/', (c) => c.json({ service: 'pulso-codi', version: '1.2.3', status: 'ok', devices: Object.keys(DEVICES).length, mqtt: mqttConnected(), peyConfigured: Boolean(PEY_API_KEY) }));
+app.get('/', (c) => c.json({ service: 'pulso-codi', version: '1.2.4', status: 'ok', devices: Object.keys(DEVICES).length, mqtt: mqttConnected(), peyConfigured: Boolean(PEY_API_KEY) }));
 app.get('/health', (c) => c.json({ ok: true, mqtt: mqttConnected(), devices: Object.keys(DEVICES), peyConfigured: Boolean(PEY_API_KEY) }));
 
 /** Diagnóstico en 1 llamada: ¿por qué el pago real no llega? Ver docs/PEY_REAL.md */
@@ -126,25 +127,6 @@ app.post('/api/orders/:numericRef/qr', async (c) => {
  * Si hay API key y transactionId, se confirma en Pey (GET /transaction/{id} debe ser
  * PAID y con el mismo monto) antes de ejecutar.
  */
-function verifyWebhookSignature(rawBody: string, headers: Record<string, string | undefined>): 'ok' | 'not-configured' | 'fail' {
-  if (!PEY_WEBHOOK_SECRET) return 'not-configured';
-  const id = headers['webhook-id'];
-  const ts = headers['webhook-timestamp'];
-  const sigHeader = headers['webhook-signature'];
-  if (!id || !ts || !sigHeader) return 'fail';
-  if (Math.abs(Date.now() / 1000 - Number(ts)) > 300) return 'fail';
-  const signed = `${id}.${ts}.${rawBody}`;
-  const expected = crypto.createHmac('sha256', PEY_WEBHOOK_SECRET).update(signed).digest('base64');
-  for (const part of sigHeader.split(' ')) {
-    const [, sig] = part.split(',');
-    if (!sig) continue;
-    const a = Buffer.from(sig);
-    const b = Buffer.from(expected);
-    if (a.length === b.length && crypto.timingSafeEqual(a, b)) return 'ok';
-  }
-  return 'fail';
-}
-
 async function executePaidOrder(order: Order, transactionId: string | undefined, source: string) {
   order.status = 'EXECUTED';
   order.executedAt = new Date().toISOString();
@@ -170,7 +152,7 @@ app.post('/webhooks/pey', async (c) => {
   const isLegacyPaid = typeof legacyStatus === 'string' && LEGACY_PAID.includes(legacyStatus.toUpperCase());
   const log = (accepted: boolean, detail: string) => logWebhook({ at: new Date().toISOString(), type: type || String(legacyStatus ?? 'sin-type'), numRef: numericRef, transactionId, amount, accepted, detail, raw: body });
 
-  const sig = verifyWebhookSignature(rawBody, { 'webhook-id': webhookId, 'webhook-timestamp': c.req.header('webhook-timestamp'), 'webhook-signature': c.req.header('webhook-signature') });
+  const sig = verifyWebhookSignature(PEY_WEBHOOK_SECRET, rawBody, { 'webhook-id': webhookId, 'webhook-timestamp': c.req.header('webhook-timestamp'), 'webhook-signature': c.req.header('webhook-signature') });
   if (sig === 'fail') { log(false, 'Firma Standard Webhooks inválida'); return c.json({ ok: false, reason: 'Firma de webhook inválida' }, 400); }
   if (sig === 'not-configured') console.warn('[webhook] sin PEY_WEBHOOK_SECRET: firma no verificada (solo demo)');
   if (webhookId) {
