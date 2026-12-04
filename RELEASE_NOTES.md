@@ -44,3 +44,7 @@ Pasarela universal CoDi (Pey) -> hardware físico, sin comisiones ni registro.
 - Nueva guía docs/PUBLIC_URL.md: túnel rápido (ngrok / Cloudflare) vs despliegue permanente en Render.
 - render.yaml incluido: Render detecta el backend (Dockerfile, plan Free, /health).
 - Sin esto Pey no puede llamar al webhook: localhost no es alcanzable desde internet.
+
+## v1.2.3 — Dockerfile multi-stage para Render
+- El despliegue en Render fallaba: `npm install --omit=dev` + `npm run build` → `tsc: not found`.
+- Dockerfile ahora en dos etapas: build instala todo (incl. TypeScript) y compila; runtime instala solo producción y copia el dist.

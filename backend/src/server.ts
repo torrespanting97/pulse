@@ -26,7 +26,7 @@ function notifyClients(numericRef: string, payload: object) {
 const REAL_PAID_TYPES = ['codi.pn.payment_received', 'codi.qr.payment_received'];
 const LEGACY_PAID = ['ACREDITADO', 'LIQUIDADO', 'PAID'];
 
-app.get('/', (c) => c.json({ service: 'pulso-codi', version: '1.2.2', status: 'ok', devices: Object.keys(DEVICES).length, mqtt: mqttConnected(), peyConfigured: Boolean(PEY_API_KEY) }));
+app.get('/', (c) => c.json({ service: 'pulso-codi', version: '1.2.3', status: 'ok', devices: Object.keys(DEVICES).length, mqtt: mqttConnected(), peyConfigured: Boolean(PEY_API_KEY) }));
 app.get('/health', (c) => c.json({ ok: true, mqtt: mqttConnected(), devices: Object.keys(DEVICES), peyConfigured: Boolean(PEY_API_KEY) }));
 
 /** Diagnóstico en 1 llamada: ¿por qué el pago real no llega? Ver docs/PEY_REAL.md */
